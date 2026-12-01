@@ -1,95 +1,252 @@
-from pathlib import Path
-
-import pandas as pd
-import plotly.express as px
 import streamlit as st
+import pandas as pd
 
-st.set_page_config(page_title="Evasão em cursos EAD", page_icon="📉", layout="wide")
+from dados import (
+    carregar_dados,
+    aplicar_filtros,
+    calcular_indicadores,
+    criar_tabela_agregada,
+    calcular_comparacao_tutoria
+)
 
-DADOS = Path(__file__).parent / "dados" / "evasao_ead.csv"
+from graficos import (
+    grafico_evasao_mensal,
+    grafico_forum_mensal,
+    grafico_evasao_area_bolsa,
+    grafico_evasao_perfil,
+    grafico_engajamento,
+    grafico_evasao_atividades
+)
 
 
-@st.cache_data
-def carregar_dados() -> pd.DataFrame:
-    df = pd.read_csv(DADOS, parse_dates=["data_matricula"])
-    df["ano_mes"] = df["data_matricula"].dt.to_period("M").dt.to_timestamp()
-    return df
+#configuração
+st.set_page_config(
+    page_title="Evasão em cursos EAD",
+    page_icon="📉",
+    layout="wide"
+)
 
 
+#carregamento dos dados
 df = carregar_dados()
 
-# ---------- Filtros ----------
+
+#cabeçalho
+st.title("📉 Evasão em cursos a distância")
+
+st.caption(
+    "Análise de 50.000 matrículas entre janeiro de 2022 "
+    "e junho de 2025."
+)
+
+
+#filtros
 st.sidebar.header("Filtros")
+
+areas_disponiveis = sorted(df["area_curso"].dropna().unique())
+
+areas = st.sidebar.multiselect(
+    "Área do curso",
+    options=areas_disponiveis,
+    default=areas_disponiveis
+)
 
 periodo = st.sidebar.date_input(
     "Período de matrícula",
-    value=(df["data_matricula"].min(), df["data_matricula"].max()),
-    min_value=df["data_matricula"].min(),
-    max_value=df["data_matricula"].max(),
+    value=(
+        df["data_matricula"].min().date(),
+        df["data_matricula"].max().date()
+    ),
+    min_value=df["data_matricula"].min().date(),
+    max_value=df["data_matricula"].max().date()
 )
-areas = st.sidebar.multiselect(
-    "Área do curso", sorted(df["area_curso"].unique()), default=sorted(df["area_curso"].unique())
-)
-ingressos = st.sidebar.multiselect(
-    "Modalidade de ingresso",
-    sorted(df["modalidade_ingresso"].unique()),
-    default=sorted(df["modalidade_ingresso"].unique()),
-)
-bolsa = st.sidebar.radio("Bolsa", ["todos", "sim", "nao"], horizontal=True)
 
-filtrado = df[df["area_curso"].isin(areas) & df["modalidade_ingresso"].isin(ingressos)]
+
+#aplicação dos filtros
 if len(periodo) == 2:
-    inicio, fim = pd.Timestamp(periodo[0]), pd.Timestamp(periodo[1])
-    filtrado = filtrado[filtrado["data_matricula"].between(inicio, fim)]
-if bolsa != "todos":
-    filtrado = filtrado[filtrado["possui_bolsa"] == bolsa]
+    filtrado = aplicar_filtros(
+        df,
+        areas,
+        (
+            pd.Timestamp(periodo[0]),
+            pd.Timestamp(periodo[1])
+        )
+    )
+else:
+    filtrado = df.iloc[0:0]
 
-# ---------- Cabeçalho e KPIs ----------
-st.title("📉 Evasão em cursos a distância")
-st.caption("Matrículas de 01/01/2022 a 30/06/2025 · evasão = saída antes de concluir o primeiro ano")
 
 if filtrado.empty:
-    st.warning("Nenhuma matrícula para os filtros selecionados.")
+    st.warning("Nenhuma matrícula encontrada para os filtros selecionados.")
     st.stop()
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Matrículas", f"{len(filtrado):,}".replace(",", "."))
-c2.metric("Taxa de evasão", f"{filtrado['evadiu'].mean():.1%}")
-c3.metric("Acessos (30d), média", f"{filtrado['num_acessos_30d'].mean():.1f}")
-c4.metric("Atividades entregues, média", f"{filtrado['num_atividades_entregues'].mean():.1f}")
 
-# ---------- Abas ----------
-aba_tempo, aba_perfil, aba_engaj = st.tabs(["Evolução", "Perfil", "Engajamento"])
+#indicadores
+indicadores = calcular_indicadores(filtrado)
 
+col1, col2, col3 = st.columns(3)
+
+col1.metric(
+    "Total de matrículas",
+    f"{indicadores['total_matriculas']:,}".replace(",", ".")
+)
+
+col2.metric(
+    "Taxa de evasão",
+    f"{indicadores['taxa_evasao']:.1%}"
+)
+
+col3.metric(
+    "Média de atividades entregues",
+    f"{indicadores['media_atividades']:.2f}"
+)
+
+
+#comparação da tutoria
+st.subheader("Evasão antes e depois da tutoria ativa")
+
+comparacao = calcular_comparacao_tutoria(filtrado)
+
+if not comparacao.empty:
+    colunas = st.columns(len(comparacao))
+
+    for coluna, (_, linha) in zip(
+        colunas,
+        comparacao.iterrows()
+    ):
+        coluna.metric(
+            f"Período {linha['periodo_tutoria']}",
+            f"{linha['taxa_evasao']:.1%}",
+            f"{int(linha['matriculas']):,} matrículas".replace(",", ".")
+        )
+
+st.caption(
+    "A tutoria ativa foi introduzida em fevereiro de 2024. "
+    "A comparação representa uma associação temporal e não demonstra causalidade."
+)
+
+
+#abas
+aba_tempo, aba_perfil, aba_engajamento, aba_tabela = st.tabs([
+    "Evolução temporal",
+    "Perfil dos estudantes",
+    "Engajamento",
+    "Tabela agregada"
+])
+
+
+#aba 1 - evolução temporal
 with aba_tempo:
-    mensal = filtrado.groupby("ano_mes").agg(taxa=("evadiu", "mean"), n=("evadiu", "size")).reset_index()
-    fig = px.line(mensal, x="ano_mes", y="taxa", markers=True, labels={"ano_mes": "Mês de matrícula", "taxa": "Taxa de evasão"})
-    fig.update_yaxes(tickformat=".0%")
-    # tutoria ativa implantada em fev/2024
-    fig.add_vline(x=pd.Timestamp("2024-02-01").timestamp() * 1000, line_dash="dash", annotation_text="Tutoria ativa")
-    st.plotly_chart(fig, width="stretch")
 
+    st.subheader("Evolução da evasão")
+
+    st.plotly_chart(
+        grafico_evasao_mensal(filtrado),
+        use_container_width=True
+    )
+
+    st.subheader("Participação no fórum")
+
+    st.plotly_chart(
+        grafico_forum_mensal(filtrado),
+        use_container_width=True
+    )
+
+
+#aba 2 - perfil dos estudantes
 with aba_perfil:
-    col_a, col_b = st.columns(2)
-    dimensao = col_a.selectbox(
-        "Evasão por", ["area_curso", "modalidade_ingresso", "turno_preferencial", "possui_bolsa", "uf"]
+
+    st.subheader("Evasão por área e bolsa")
+
+    st.plotly_chart(
+        grafico_evasao_area_bolsa(filtrado),
+        use_container_width=True
     )
-    por_dim = filtrado.groupby(dimensao)["evadiu"].mean().sort_values(ascending=False).reset_index()
-    fig = px.bar(por_dim, x=dimensao, y="evadiu", labels={"evadiu": "Taxa de evasão"})
-    fig.update_yaxes(tickformat=".0%")
-    col_a.plotly_chart(fig, width="stretch")
 
-    fig = px.histogram(filtrado, x="idade", color=filtrado["evadiu"].map({0: "Permaneceu", 1: "Evadiu"}), barmode="overlay", opacity=0.6)
-    fig.update_layout(legend_title_text="")
-    col_b.plotly_chart(fig, width="stretch")
+    st.subheader("Evasão por modalidade e turno")
 
-with aba_engaj:
+    st.plotly_chart(
+        grafico_evasao_perfil(filtrado),
+        use_container_width=True
+    )
+
+
+#aba 3 - engajamento
+with aba_engajamento:
+
+    st.subheader("Engajamento dos estudantes")
+
     metrica = st.selectbox(
-        "Métrica de engajamento",
-        ["num_acessos_30d", "tempo_plataforma_h_30d", "num_atividades_entregues", "nota_media_atividades", "num_mensagens_forum"],
+        "Selecione a métrica:",
+        options=[
+            "num_acessos_30d",
+            "nota_media_atividades"
+        ],
+        format_func=lambda x: {
+            "num_acessos_30d": "Número de acessos",
+            "nota_media_atividades": "Nota média das atividades"
+        }[x]
     )
-    fig = px.box(filtrado, x=filtrado["evadiu"].map({0: "Permaneceu", 1: "Evadiu"}), y=metrica, labels={"x": ""})
-    st.plotly_chart(fig, width="stretch")
 
-with st.expander("Ver dados"):
-    st.dataframe(filtrado.drop(columns="ano_mes"), width="stretch")
+    st.plotly_chart(
+        grafico_engajamento(filtrado, metrica),
+        use_container_width=True
+    )
+
+    st.subheader("Evasão por atividades entregues")
+
+    st.plotly_chart(
+        grafico_evasao_atividades(filtrado),
+        use_container_width=True
+    )
+
+
+#aba 4 - tabela agregada
+with aba_tabela:
+
+    st.subheader("Estatísticas agregadas")
+
+    dimensao = st.selectbox(
+        "Agrupar por:",
+        options=["area_curso", "uf"],
+        format_func=lambda x: {
+            "area_curso": "Área do curso",
+            "uf": "Estado (UF)"
+        }[x]
+    )
+
+    tabela = criar_tabela_agregada(
+        filtrado,
+        dimensao
+    )
+
+    tabela_exibicao = tabela.rename(columns={
+        "area_curso": "Área do curso",
+        "uf": "UF",
+        "n_matriculas": "Matrículas",
+        "taxa_evasao": "Taxa de evasão",
+        "idade_media": "Idade média",
+        "mensalidade_media": "Mensalidade média",
+        "tempo_medio_plataforma": "Horas médias na plataforma"
+    })
+
+    st.dataframe(
+        tabela_exibicao.style.format({
+            "Taxa de evasão": "{:.1%}",
+            "Idade média": "{:.1f}",
+            "Mensalidade média": "R$ {:.2f}",
+            "Horas médias na plataforma": "{:.1f}"
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
+
+
+#dados completos
+with st.expander("Visualizar registros filtrados"):
+
+    st.dataframe(
+        filtrado,
+        use_container_width=True,
+        hide_index=True
+    )
