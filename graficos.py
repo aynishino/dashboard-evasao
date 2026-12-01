@@ -30,7 +30,12 @@ def _layout(fig, titulo):
         template="plotly_white",
         separators=",.",              # 35,1% em vez de 35.1%
         margin=dict(l=10, r=10, t=60, b=10),
-        hoverlabel=dict(bgcolor="white"),
+        # caixa do mouse: fundo branco com texto escuro, legível no tema claro e no escuro
+        hoverlabel=dict(
+            bgcolor="white",
+            bordercolor="#BFBFBF",
+            font=dict(color="#222222", size=13),
+        ),
     )
     fig.update_xaxes(automargin=True)
     fig.update_yaxes(automargin=True)
