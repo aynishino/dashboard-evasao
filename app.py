@@ -19,6 +19,12 @@ from graficos import (
 )
 
 
+def br(valor, formato):
+    """Formata número no padrão brasileiro: br(0.298, ".1%") -> "29,8%"."""
+    texto = format(valor, formato)
+    return texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 #configuração
 st.set_page_config(
     page_title="Evasão em cursos EAD",
@@ -32,7 +38,7 @@ df = carregar_dados()
 
 
 #cabeçalho
-st.title("📉 Evasão em cursos a distância")
+st.title("Evasão em cursos a distância")
 
 st.caption(
     "Análise de 50.000 matrículas entre janeiro de 2022 "
@@ -73,7 +79,8 @@ if len(periodo) == 2:
         )
     )
 else:
-    filtrado = df.iloc[0:0]
+    st.info("Escolha a data final do período na barra lateral.")
+    st.stop()
 
 
 if filtrado.empty:
@@ -88,17 +95,17 @@ col1, col2, col3 = st.columns(3)
 
 col1.metric(
     "Total de matrículas",
-    f"{indicadores['total_matriculas']:,}".replace(",", ".")
+    br(indicadores["total_matriculas"], ",")
 )
 
 col2.metric(
     "Taxa de evasão",
-    f"{indicadores['taxa_evasao']:.1%}"
+    br(indicadores["taxa_evasao"], ".1%")
 )
 
 col3.metric(
-    "Média de atividades entregues",
-    f"{indicadores['media_atividades']:.2f}"
+    "Média de atividades entregues (de 12)",
+    br(indicadores["media_atividades"], ".1f")
 )
 
 
@@ -116,8 +123,9 @@ if not comparacao.empty:
     ):
         coluna.metric(
             f"Período {linha['periodo_tutoria']}",
-            f"{linha['taxa_evasao']:.1%}",
-            f"{int(linha['matriculas']):,} matrículas".replace(",", ".")
+            br(linha["taxa_evasao"], ".1%"),
+            br(int(linha["matriculas"]), ",") + " matrículas",
+            delta_color="off"
         )
 
 st.caption(
@@ -138,43 +146,39 @@ aba_tempo, aba_perfil, aba_engajamento, aba_tabela = st.tabs([
 #aba 1 - evolução temporal
 with aba_tempo:
 
-    st.subheader("Evolução da evasão")
+    st.subheader("P1. Como a taxa de evasão variou ao longo do tempo, antes e depois da tutoria ativa?")
 
     st.plotly_chart(
         grafico_evasao_mensal(filtrado),
-        use_container_width=True
+        width="stretch"
     )
-
-    st.subheader("Participação no fórum")
 
     st.plotly_chart(
         grafico_forum_mensal(filtrado),
-        use_container_width=True
+        width="stretch"
     )
 
 
 #aba 2 - perfil dos estudantes
 with aba_perfil:
 
-    st.subheader("Evasão por área e bolsa")
+    st.subheader("P2. Quais perfis de aluno diferem na taxa de evasão?")
 
     st.plotly_chart(
         grafico_evasao_area_bolsa(filtrado),
-        use_container_width=True
+        width="stretch"
     )
-
-    st.subheader("Evasão por modalidade e turno")
 
     st.plotly_chart(
         grafico_evasao_perfil(filtrado),
-        use_container_width=True
+        width="stretch"
     )
 
 
 #aba 3 - engajamento
 with aba_engajamento:
 
-    st.subheader("Engajamento dos estudantes")
+    st.subheader("P3. Como o engajamento no primeiro mês se relaciona com a evasão?")
 
     metrica = st.selectbox(
         "Selecione a métrica:",
@@ -183,21 +187,19 @@ with aba_engajamento:
             "nota_media_atividades"
         ],
         format_func=lambda x: {
-            "num_acessos_30d": "Número de acessos",
-            "nota_media_atividades": "Nota média das atividades"
+            "num_acessos_30d": "Acessos nos primeiros 30 dias",
+            "nota_media_atividades": "Nota média nas atividades (0 a 10)"
         }[x]
     )
 
     st.plotly_chart(
         grafico_engajamento(filtrado, metrica),
-        use_container_width=True
+        width="stretch"
     )
-
-    st.subheader("Evasão por atividades entregues")
 
     st.plotly_chart(
         grafico_evasao_atividades(filtrado),
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -225,19 +227,20 @@ with aba_tabela:
         "uf": "UF",
         "n_matriculas": "Matrículas",
         "taxa_evasao": "Taxa de evasão",
-        "idade_media": "Idade média",
-        "mensalidade_media": "Mensalidade média",
-        "tempo_medio_plataforma": "Horas médias na plataforma"
+        "idade_media": "Idade média (anos)",
+        "mensalidade_media": "Mensalidade média (R$)",
+        "tempo_medio_plataforma": "Tempo médio na plataforma (h)"
     })
 
     st.dataframe(
         tabela_exibicao.style.format({
-            "Taxa de evasão": "{:.1%}",
-            "Idade média": "{:.1f}",
-            "Mensalidade média": "R$ {:.2f}",
-            "Horas médias na plataforma": "{:.1f}"
+            "Matrículas": lambda v: br(v, ","),
+            "Taxa de evasão": lambda v: br(v, ".1%"),
+            "Idade média (anos)": lambda v: br(v, ".1f"),
+            "Mensalidade média (R$)": lambda v: br(v, ",.2f"),
+            "Tempo médio na plataforma (h)": lambda v: br(v, ".1f")
         }),
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -247,6 +250,6 @@ with st.expander("Visualizar registros filtrados"):
 
     st.dataframe(
         filtrado,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )

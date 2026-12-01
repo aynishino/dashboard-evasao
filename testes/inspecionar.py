@@ -2,7 +2,7 @@
 import pandas as pd
 from pathlib import Path
 
-caminho = Path(__file__).parent / "dados" / "evasao_ead.csv"
+caminho = Path(__file__).parent.parent / "dados" / "evasao_ead.csv"
 
 df = pd.read_csv(caminho)
 
