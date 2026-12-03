@@ -14,18 +14,18 @@ def carregar_dados() -> pd.DataFrame:
 
     df = pd.read_csv(DADOS)
 
-    #conversão da data
+    #conversão para o formato de data, o que permite realizar operações com datas 
     df["data_matricula"] = pd.to_datetime(df["data_matricula"])
 
-    #mês da matrícula
+    #criação de uma nova coluna com o mês da matrícula
     df["mes"] = df["data_matricula"].dt.to_period("M").dt.to_timestamp()
 
-    #período da tutoria ativa
-    df["periodo_tutoria"] = "Antes"
+    #criação de uma nova coluna para identificar qual é o período da tutoria ativa
+    df["periodo_tutoria"] = "Antes" #inicialmente todas as matrículas são classificadas como antes
     df.loc[
         df["data_matricula"] >= "2024-02-01",
         "periodo_tutoria"
-    ] = "Depois"
+    ] = "Depois" #classifica como depois as matrículas realizadas a partir de fevereiro de 2024, quando a tutoria foi implantada
 
     #situação da matrícula
     df["situacao"] = df["evadiu"].map({
@@ -33,14 +33,14 @@ def carregar_dados() -> pd.DataFrame:
         0: "Permaneceu"
     })
 
-    #faixa etária
+    #criação de faixas etárias a partir da idade dos estudades
     df["faixa_etaria"] = pd.cut(
         df["idade"],
         bins=[-float("inf"), 22, 30, 40, float("inf")],
         labels=["Até 22", "23–30", "31–40", "41+"]
     )
 
-    #ajuste dos nomes das categorias
+    #ajuste/padronização dos nomes das categorias
     df["area_curso"] = df["area_curso"].replace({
         "tecnologia": "Tecnologia",
         "gestao": "Gestão",
@@ -67,20 +67,20 @@ def carregar_dados() -> pd.DataFrame:
         "nao": "Não"
     })
 
-    #corrigir notas de matrículas sem atividades entregues
+    #corrigir notas médias das atividades dos estudantes que não entregaram nenhuma atividade.
     df.loc[
         df["num_atividades_entregues"] == 0,
         "nota_media_atividades"
-    ] = float("nan")
+    ] = float("nan") #dado ausente
 
-    return df
+    return df #retorna o dataframe com os dados carregados e preparados
 
 
-# aplicação dos filtros
+#aplicação dos filtros
 def aplicar_filtros(
-    df: pd.DataFrame,
-    areas: list,
-    periodo: tuple
+    df: pd.DataFrame, #recebe dataframe original
+    areas: list, #recebe as área selecionadas
+    periodo: tuple #recebe o intervalo de datas escolhido pelo usuário
 ) -> pd.DataFrame:
 
     filtrado = df.copy()
@@ -100,10 +100,10 @@ def aplicar_filtros(
             filtrado["data_matricula"].between(inicio, fim)
         ]
 
-    return filtrado
+    return filtrado #retorna somente as matrículas que atendem aos filtros
 
 
-#indicadores numéricos
+#cálculo de indicadores numéricos
 def calcular_indicadores(df: pd.DataFrame) -> dict:
 
     if df.empty:
@@ -114,13 +114,13 @@ def calcular_indicadores(df: pd.DataFrame) -> dict:
         }
 
     return {
-        "total_matriculas": len(df),
-        "taxa_evasao": df["evadiu"].mean(),
-        "media_atividades": df["num_atividades_entregues"].mean()
+        "total_matriculas": len(df), #retorna quantidade total de matrículas
+        "taxa_evasao": df["evadiu"].mean(), #retorna taxa de evasão
+        "media_atividades": df["num_atividades_entregues"].mean() #média de atividades entregues
     }
 
 
-#tabela de estatísticas agregadas
+#criação da tabela de estatísticas agregadas
 def criar_tabela_agregada(
     df: pd.DataFrame,
     dimensao: str = "area_curso"
@@ -153,6 +153,7 @@ def criar_tabela_agregada(
 
     return tabela
 
+#comparação da evasão antes e depois da tutoria
 def calcular_comparacao_tutoria(df):
     """
     Retorna matrículas, evasões e taxa de evasão
@@ -180,7 +181,7 @@ def calcular_comparacao_tutoria(df):
 
     return resultado
 
-
+#evolução mensal da evasão
 def calcular_evolucao_mensal(df):
     """
     Retorna a quantidade de matrículas e a taxa
